@@ -28,7 +28,6 @@ function state($u) {
   $r['owner'] = $m ? switcher() : 0;
   if (!$m) foreach ($r['people'] as &$p) unset($p['role']); // i dipendenti non ricevono i ruoli
   unset($p);
-  if ($m) $r['repo'] = (string)setting('repo');
   if ($m) $r['ver'] = json_decode((string)@file_get_contents(__DIR__ . '/versione.json'), true)['versione'] ?? '';
   if ($m) $r['users'] = array_map($int, q('SELECT id,name,email,role,active FROM ag_users ORDER BY active,role DESC,name')->fetchAll());
   return $r;

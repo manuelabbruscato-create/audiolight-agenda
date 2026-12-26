@@ -4,6 +4,8 @@ require __DIR__ . '/lib.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 const OKFILES = '/^(index\.html|privacy\.html|api\.php|lib\.php|cal\.php|update\.php|versione\.json|app\.webmanifest|manrope\.woff2|icona-[a-z0-9]{1,12}\.png)$/D';
+// Unico posto da cui il sito scarica gli aggiornamenti
+const REPO = 'manuelabbruscato-create/audiolight-agenda';
 function out($x) { echo json_encode($x, JSON_UNESCAPED_UNICODE); exit; }
 function bad($m) { out(['error' => $m]); }
 set_exception_handler(function ($e) { error_log('agenda: ' . $e->getMessage()); http_response_code(500); bad('Aggiornamento non riuscito. I file di prima sono ancora al loro posto o si ripristinano con "Torna alla versione precedente".'); });
@@ -34,20 +36,25 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_AGENDA'] ?? '') !
 $u = me(); if (!$u || !boss($u)) { http_response_code(403); bad('Non consentito.'); }
 $ip = $_SERVER['REMOTE_ADDR'] ?? '';
 q('DELETE FROM ag_fail WHERE ts<?', [time() - 900]);
-if (q('SELECT COUNT(*) FROM ag_fail WHERE ip=?', [$ip])->fetchColumn() >= 10) bad('Troppi tentativi. Riprova tra 15 minuti.');
-if (!is_string($_POST['pass'] ?? null) || !password_verify($_POST['pass'], $u['pass'])) { q('INSERT INTO ag_fail VALUES (?,?)', [$ip, time()]); bad('Password non corretta.'); }
+if (empty($_POST['github']) && q('SELECT COUNT(*) FROM ag_fail WHERE ip=?', [$ip])->fetchColumn() >= 10) bad('Troppi tentativi. Riprova tra 15 minuti.');
+// Da GitHub la fonte è fissa e verificata: basta essere un gestore collegato. Per zip e ritorno indietro serve la password
+// Permesso monouso, 10 minuti, per rimettere da sola la versione di prima se la nuova non parte
+$auto = false;
+if (!empty($_POST['indietro']) && is_string($_POST['undo'] ?? null)) {
+  $x = explode(':', (string)setting('undo'));
+  $auto = count($x) === 2 && (int)$x[0] > time() && hash_equals($x[1], hash('sha256', $_POST['undo']));
+}
+if (!$auto && (empty($_POST['github']) || !empty($_POST['indietro']))) if (!is_string($_POST['pass'] ?? null) || !password_verify($_POST['pass'], $u['pass'])) { q('INSERT INTO ag_fail VALUES (?,?)', [$ip, time()]); bad('Password non corretta.'); }
 if (!is_writable(__DIR__)) bad('Il server non permette di modificare i file da qui. Usa il File Manager.');
 if (!empty($_POST['indietro'])) {
   if (!q('SELECT 1 FROM ag_back')->fetch()) bad('Non c\'è una versione precedente.');
-  restore(); q('DELETE FROM ag_back'); out(['ok' => 'Versione precedente ripristinata.']);
+  restore(); q('DELETE FROM ag_back'); q("DELETE FROM ag_set WHERE k='undo'"); out(['ok' => 'Versione precedente ripristinata.']);
 }
 $repo = null; $f = $_FILES['zip'] ?? null; $path = is_array($f) ? $f['tmp_name'] : '';
 if (!empty($_POST['github'])) {
-  $repo = is_string($_POST['repo'] ?? null) ? trim($_POST['repo']) : '';
-  $repo = preg_replace('#^https://github\.com/|(\.git)?/?$#', '', $repo);
-  if (!preg_match('#^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$#D', $repo)) bad('Scrivi il repository così: nomeutente/audiolight-agenda');
+  $repo = REPO;
   $d = gh($repo, 'agenda.zip', 3000000);
-  if ($d === false) bad('Non riesco a scaricare da GitHub. Controlla il nome del repository, oppure carica lo zip.');
+  if ($d === false) bad('Non riesco a scaricare da GitHub. Riprova tra poco, oppure carica lo zip.');
   $path = tempnam(sys_get_temp_dir(), 'ag'); register_shutdown_function(function () use ($path) { @unlink($path); });
   file_put_contents($path, $d);
 }
@@ -67,7 +74,6 @@ foreach ($new as $n => $d) {
   if (substr($n, -4) === '.php') try { token_get_all($d, TOKEN_PARSE); } catch (ParseError $e) { bad('L\'aggiornamento contiene un errore. Non ho cambiato nulla.'); }
 }
 if ($repo !== null) {
-  q("DELETE FROM ag_set WHERE k='repo'"); q("INSERT INTO ag_set VALUES ('repo',?)", [$repo]);
   $old = json_decode((string)@file_get_contents(__DIR__ . '/versione.json'), true);
   if (($old['file'] ?? null) === $v['file']) out(['ok' => 'Hai già l\'ultima versione.', 'uguale' => true]);
 }
@@ -76,4 +82,5 @@ db()->beginTransaction(); q('DELETE FROM ag_back');
 foreach ($new as $n => $d) q('INSERT INTO ag_back VALUES (?,?)', [$n, is_file(__DIR__ . '/' . $n) ? base64_encode(file_get_contents(__DIR__ . '/' . $n)) : '']);
 db()->commit();
 try { foreach ($new as $n => $d) put($n, $d); } catch (Throwable $e) { restore(); throw $e; }
-out(['ok' => 'Agenda aggiornata.', 'versione' => (string)($v['versione'] ?? '')]);
+$undo = bin2hex(random_bytes(16)); q("DELETE FROM ag_set WHERE k='undo'"); q("INSERT INTO ag_set VALUES ('undo',?)", [(time() + 600) . ':' . hash('sha256', $undo)]);
+out(['ok' => 'Agenda aggiornata.', 'undo' => $undo, 'versione' => (string)($v['versione'] ?? '')]);
