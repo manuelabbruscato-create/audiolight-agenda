@@ -1,0 +1,5 @@
+config.php
+wp-config.php
+*.sql
+*.db
+agenda-*.json

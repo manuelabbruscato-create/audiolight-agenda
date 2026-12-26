@@ -1,0 +1,13 @@
+{
+ "app": "audiolight-agenda",
+ "versione": "2026.12.26-2",
+ "file": {
+  "index.html": "9fc5ff6958fee39f78b61317e59feb3b8b480f18fc58fbac0476116d22d0b726",
+  "privacy.html": "1532aeed00f1b7a05f9a8829958c5f4205315ae45d8fcc714f767208ea6fa4b2",
+  "api.php": "bcb4141a4c348d59acee3cd02f0f1d4a5a4303069412464a5514df4567fa7514",
+  "lib.php": "f69cd66ba65fc458c7c13736aca678021400c7a872797a17294d47a34310b705",
+  "cal.php": "d822674e60ebaf0c4d143f8c83284cf74b249fc77eb1279b02e235d4a1a16aa0",
+  "update.php": "068c52151135cd21b4ffdc8117ad2eb359a5c1b7dd2b6a58f136e5f6bb750b43",
+  "manrope.woff2": "8f0d4877beac82c6ff9ebc3ea7192e5e711aec7dd6dce36fb82f1461544c4a46"
+ }
+}
