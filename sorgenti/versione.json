@@ -1,9 +1,9 @@
 {
  "app": "audiolight-agenda",
- "versione": "2026.12.28-5",
- "note": "Arriva un avviso solo a te quando c'\u00e8 una nuova versione, con il pulsante per installarla.",
+ "versione": "2026.12.28-6",
+ "note": "Il titolo in alto ora sta su una riga sola sui telefoni.",
  "file": {
-  "index.html": "ba66b70c8ae0e461c8475e6542218a6c15cf2049cb3a03b47994ca154bca58dc",
+  "index.html": "8797c0ecc8d32f0c85bd78b2a1d6f0f7e5229e06d846a8c660f132de93a4b0e5",
   "privacy.html": "d70ff81a33eeac4f0d637367835f1908e23eb9035ac1a300619412bf442caf00",
   "api.php": "bf89f42c9d6af064e575169f4d62901c0592274d7b46c9ed428f3f3693e97dc3",
   "lib.php": "c09b0e603a864377e55b94d74faa1ff39164f4478a2780a2e6ccfad79064df12",
