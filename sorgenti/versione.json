@@ -1,9 +1,9 @@
 {
  "app": "audiolight-agenda",
- "versione": "2026.12.28-6",
- "note": "Il titolo in alto ora sta su una riga sola sui telefoni.",
+ "versione": "2026.12.28-7",
+ "note": "Schermata principale pi\u00f9 pulita: tutto il resto \u00e8 nella rondella delle impostazioni.",
  "file": {
-  "index.html": "8797c0ecc8d32f0c85bd78b2a1d6f0f7e5229e06d846a8c660f132de93a4b0e5",
+  "index.html": "cbed431b5c0831a0f61743a862adf8929e773a126e975a1620725fd3a6a3dfbd",
   "privacy.html": "d70ff81a33eeac4f0d637367835f1908e23eb9035ac1a300619412bf442caf00",
   "api.php": "bf89f42c9d6af064e575169f4d62901c0592274d7b46c9ed428f3f3693e97dc3",
   "lib.php": "c09b0e603a864377e55b94d74faa1ff39164f4478a2780a2e6ccfad79064df12",
