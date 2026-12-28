@@ -1,0 +1,15 @@
+# Dopo un caricamento chiede al sito di controllare se c'è una versione nuova. Non usa password né chiavi.
+name: Avvisa il sito
+on:
+  push:
+    branches: [main]
+    paths: [agenda.zip]
+permissions: {}
+jobs:
+  avviso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          sleep 330
+          curl -fsS -m 30 --retry 3 --retry-delay 20 'https://audiolight.it/gestione/api.php?novita=1'
