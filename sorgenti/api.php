@@ -10,7 +10,7 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { const w = l.find(c => c.url.startsWith(self.registration.scope)); return w ? w.focus() : self.clients.openWindow('./'); }));
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { const w = l.find(c => c.url.startsWith(self.registration.scope)); if (w) { w.postMessage('novita'); return w.focus(); } return self.clients.openWindow('./#novita'); }));
 });
 <?php exit;
 }
@@ -33,10 +33,10 @@ function jobnews($old, $new, $by) {
   $who = function ($e) use ($all) { if (!$e || !$e['company'] || $e['day'] < date('Y-m-d')) return []; $w = json_decode($e['who'], true); return in_array(0, $w, true) ? $all : array_intersect($w, $all); };
   $txt = function ($e) { $t = strtotime($e['day']); return $e['title'] . ', ' . ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'][date('w', $t)] . date(' j/n', $t) . " {$e['tfrom']}-{$e['tto']}" . ($e['place'] !== '' ? ", {$e['place']}" : ''); };
   $a = array_diff($who($old), [(int)$by]); $b = array_diff($who($new), [(int)$by]);
-  if ($x = array_diff($b, $a)) notify($x, 'Nuovo lavoro assegnato', $txt($new));
+  if ($x = array_diff($b, $a)) notify($x, 'Nuovo lavoro assegnato', $txt($new), $new['day']);
   if ($x = array_diff($a, $b)) notify($x, $new ? 'Non sei più assegnato' : 'Lavoro annullato', $txt($old));
   $k = ['title', 'day', 'tfrom', 'tto', 'place', 'note'];
-  if ($old && $new && ($x = array_intersect($a, $b)) && array_intersect_key($old, array_flip($k)) != array_intersect_key($new, array_flip($k))) notify($x, 'Lavoro modificato', $txt($new));
+  if ($old && $new && ($x = array_intersect($a, $b)) && array_intersect_key($old, array_flip($k)) != array_intersect_key($new, array_flip($k))) notify($x, 'Lavoro modificato', $txt($new), $new['day']);
 }
 function readit($id) { if (!q('SELECT 1 FROM ag_read WHERE uid=? AND ver=?', [$id, INFO])->fetch()) q('INSERT INTO ag_read VALUES (?,?,?)', [$id, INFO, time()]); }
 function state($u) {
@@ -55,6 +55,7 @@ function state($u) {
   $r['owner'] = $m ? switcher() : 0;
   if (!$m) foreach ($r['people'] as &$p) unset($p['role']); // i dipendenti non ricevono i ruoli
   unset($p);
+  $r['news'] = array_map(fn($n) => ['id' => (int)$n['id'], 'ts' => (int)$n['ts'], 'seen' => (int)$n['seen']] + $n, q('SELECT id,ts,title,body,link,seen FROM ag_news WHERE uid=? ORDER BY id DESC LIMIT 50', [$u['id']])->fetchAll());
   if ($m) $r['upd'] = canupdate($u);
   if ($m) $r['ver'] = json_decode((string)@file_get_contents(__DIR__ . '/versione.json'), true)['versione'] ?? '';
   if ($m) $r['users'] = array_map($int, q('SELECT id,name,email,role,active FROM ag_users ORDER BY active,role DESC,name')->fetchAll());
@@ -108,7 +109,7 @@ if (in_array($a, ['login', 'register', 'setup'], true)) {
     $first = $a === 'setup';
     q('INSERT INTO ag_users (name,email,pass,role,active,cal) VALUES (?,?,?,?,?,?)', [$name, $mail, password_hash($pw, PASSWORD_DEFAULT), $role, $first ? 1 : 0, bin2hex(random_bytes(24))]);
     readit((int)q('SELECT id FROM ag_users WHERE email=?', [$mail])->fetchColumn());
-    if (!$first) notify(managers(), 'Account da approvare', $name . ' chiede di entrare come ' . ($role === 'master' ? 'MASTER' : 'dipendente') . '. Apri Persone.');
+    if (!$first) notify(managers(), 'Account da approvare', $name . ' chiede di entrare come ' . ($role === 'master' ? 'MASTER' : 'dipendente') . '.', 'persone');
     // Resta collegato in attesa: appena approvato entra da solo
   }
   $u = q('SELECT * FROM ag_users WHERE email=?', [$mail])->fetch();
@@ -172,6 +173,8 @@ switch ($a) {
     q("DELETE FROM ag_set WHERE k IN ('switcher','boost')");
     if ($id) q('INSERT INTO ag_set VALUES (?,?)', ['switcher', $id]);
     break;
+  case 'seen': q('UPDATE ag_news SET seen=1 WHERE uid=? AND id<=?', [$u['id'], $id]); break;
+  case 'newsdel': $id ? q('DELETE FROM ag_news WHERE uid=? AND id=?', [$u['id'], $id]) : q('DELETE FROM ag_news WHERE uid=?', [$u['id']]); break;
   case 'pushon':
     $k = $s('p256dh', 100); $h = $s('auth', 40); $e = $s('endpoint', 1000);
     if (!pushok($e) || strlen(unb64($k)) !== 65 || unb64($k)[0] !== "\x04" || strlen(unb64($h)) !== 16) bad('Questo browser non supporta le notifiche.');
@@ -198,6 +201,7 @@ switch ($a) {
     q('DELETE FROM ag_sess WHERE uid=?', [$id]);
     q('DELETE FROM ag_read WHERE uid=?', [$id]);
     q('DELETE FROM ag_push WHERE uid=?', [$id]);
+    q('DELETE FROM ag_news WHERE uid=?', [$id]);
     q('DELETE FROM ag_events WHERE company=0 AND owner=?', [$id]);
     foreach (q('SELECT id,who FROM ag_events WHERE company=1')->fetchAll() as $e) {
       $w = json_decode($e['who'], true);

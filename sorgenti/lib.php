@@ -46,6 +46,7 @@ function db() {
     "ag_back (name VARCHAR(40) PRIMARY KEY, data " . ($lite ? 'TEXT' : 'MEDIUMTEXT') . " NOT NULL)",
     "ag_read (uid INT NOT NULL, ver VARCHAR(10) NOT NULL, ts INT NOT NULL)",
     "ag_push (id VARCHAR(64) PRIMARY KEY, uid INT NOT NULL, endpoint TEXT NOT NULL, p256dh VARCHAR(100) NOT NULL, auth VARCHAR(40) NOT NULL)",
+    "ag_news (id $id, uid INT NOT NULL, ts INT NOT NULL, title VARCHAR(120) NOT NULL, body VARCHAR(400) NOT NULL, link VARCHAR(10) NOT NULL, seen INT NOT NULL)",
     "ag_fail (ip VARCHAR(45) NOT NULL, ts INT NOT NULL)",
   ] as $t) $d->exec("CREATE TABLE IF NOT EXISTS $t$end");
   return $d;
@@ -105,7 +106,10 @@ function pushnow($ids, $title, $body) {
   return [$ok, count($all)];
 }
 // Come sopra, ma dopo aver risposto alla persona, così l'agenda non rallenta
-function notify($ids, $title, $body) {
+// $link: il giorno da aprire, 'persone' oppure niente. Ogni avviso resta nell'elenco Notifiche per 60 giorni
+function notify($ids, $title, $body, $link = '') {
+  q('DELETE FROM ag_news WHERE ts<?', [time() - 60 * 86400]);
+  foreach (array_unique(array_map('intval', $ids)) as $i) q('INSERT INTO ag_news (uid,ts,title,body,link,seen) VALUES (?,?,?,?,?,0)', [$i, time(), mb_substr($title, 0, 120), mb_substr($body, 0, 400), $link]);
   register_shutdown_function(function () use ($ids, $title, $body) {
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
     try { pushnow($ids, $title, $body); } catch (Throwable $e) { error_log('agenda: ' . $e->getMessage()); }
