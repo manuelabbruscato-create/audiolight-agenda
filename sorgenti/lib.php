@@ -50,6 +50,17 @@ function db() {
   return $d;
 }
 function q($sql, $p = []) { $s = db()->prepare($sql); $s->execute($p); return $s; }
+// Email di servizio. Un invio non riuscito non blocca mai l'agenda
+function post($to, $subj, $text) {
+  if (!function_exists('mail') || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
+  $from = 'info@audiolight.it';
+  $text .= "\n\nApri l'agenda: https://audiolight.it/gestione/\n\nMessaggio automatico dell'agenda Audiolight.";
+  $h = "From: Agenda Audiolight <$from>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\nAuto-Submitted: auto-generated";
+  try { $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subj) . '?=', chunk_split(base64_encode($text)), $h, "-f$from"); }
+  catch (Throwable $e) { $ok = false; }
+  if (!$ok) error_log('agenda: email non inviata');
+  return $ok;
+}
 // Persona collegata, dal cookie di accesso
 function me() {
   $t = $_COOKIE['agenda'] ?? ''; if (!is_string($t) || $t === '') return null;

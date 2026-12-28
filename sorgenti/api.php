@@ -80,6 +80,8 @@ if (in_array($a, ['login', 'register', 'setup'], true)) {
     $first = $a === 'setup';
     q('INSERT INTO ag_users (name,email,pass,role,active,cal) VALUES (?,?,?,?,?,?)', [$name, $mail, password_hash($pw, PASSWORD_DEFAULT), $role, $first ? 1 : 0, bin2hex(random_bytes(24))]);
     readit((int)q('SELECT id FROM ag_users WHERE email=?', [$mail])->fetchColumn());
+    if (!$first) foreach (q("SELECT email FROM ag_users WHERE active=1 AND (role='master' OR id=?)", [switcher()])->fetchAll(PDO::FETCH_COLUMN) as $to)
+      post($to, 'Agenda: nuovo account da approvare', "$name ha chiesto di entrare nell'agenda come " . ($role === 'master' ? 'MASTER' : 'dipendente') . ".\n\nSe conosci questa persona, approvala da Persone. Altrimenti rifiutala.");
     if (!$first) out(['info' => 'Richiesta inviata. Potrai entrare quando un master ti approva.']);
   }
   $u = q('SELECT * FROM ag_users WHERE email=?', [$mail])->fetch();
@@ -138,9 +140,21 @@ switch ($a) {
     q("DELETE FROM ag_set WHERE k IN ('switcher','boost')");
     if ($id) q('INSERT INTO ag_set VALUES (?,?)', ['switcher', $id]);
     break;
+  case 'mailtest':
+    if (!$m) bad('Solo un master può farlo.');
+    if ((int)explode(':', (string)setting('mailtest'))[0] > time() - 60) bad('Aspetta un minuto prima di riprovare.');
+    q("DELETE FROM ag_set WHERE k='mailtest'"); q("INSERT INTO ag_set VALUES ('mailtest',?)", [(string)time()]);
+    if (!post($u['email'], 'Agenda: email di prova', 'Se leggi questo messaggio, gli avvisi dell\'agenda funzionano.')) bad('Il server non permette di inviare email.');
+    out(['sent' => $u['email']]);
   case 'approve': case 'remove':
     if (!$m) bad('Solo un master può farlo.');
-    if ($a === 'approve') { q('UPDATE ag_users SET active=1 WHERE id=?', [$id]); break; }
+    if ($a === 'approve') {
+      if (q('UPDATE ag_users SET active=1 WHERE id=? AND active=0', [$id])->rowCount()) {
+        $n = q('SELECT name,email FROM ag_users WHERE id=?', [$id])->fetch();
+        post($n['email'], 'Agenda: il tuo account è attivo', "Ciao {$n['name']},\n\nil tuo account è stato approvato. Ora puoi entrare con la tua email e la tua password.");
+      }
+      break;
+    }
     if ($id === (int)$u['id']) bad('Non puoi eliminare il tuo account.');
     if (q("SELECT 1 FROM ag_users WHERE id=? AND role='master' AND active=1", [$id])->fetch() && !q("SELECT 1 FROM ag_users WHERE id<>? AND role='master' AND active=1", [$id])->fetch()) bad('Deve restare almeno un master.');
     db()->beginTransaction();
