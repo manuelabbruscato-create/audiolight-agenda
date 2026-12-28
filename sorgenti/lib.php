@@ -129,7 +129,39 @@ function boss($u, $reset = false) {
   return $u['role'] === 'master' || ($b[$id] ??= switcher() === $id && setting('boost') === '1');
 }
 // Aggiornamenti: solo l'amministratore scelto in Persone. Finché non c'è, li può fare un master
-function canupdate($u) { $s = switcher(); return boss($u) && ($s === 0 || $s === (int)$u['id']); }
+function canupdate($u) { $s = switcher(); return $s ? $s === (int)$u['id'] : $u['role'] === 'master'; }
+// Unico posto da cui il sito scarica gli aggiornamenti
+const REPO = 'manuelabbruscato-create/audiolight-agenda';
+// Scarica un file da GitHub. false se non riesce
+function gh($repo, $file, $max) {
+  $url = (cfg()['prova_github'] ?? 'https://raw.githubusercontent.com') . "/$repo/main/$file?t=" . time();
+  if (function_exists('curl_init')) {
+    $d = ''; $c = curl_init($url);
+    curl_setopt_array($c, [CURLOPT_TIMEOUT => 25, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => 'audiolight-agenda',
+      CURLOPT_WRITEFUNCTION => function ($c, $x) use (&$d, $max) { $d .= $x; return strlen($d) > $max ? 0 : strlen($x); }]);
+    $ok = curl_exec($c); return $ok && curl_getinfo($c, CURLINFO_RESPONSE_CODE) === 200 ? $d : false;
+  }
+  if (!ini_get('allow_url_fopen')) return false;
+  $d = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 25, 'follow_location' => 0, 'user_agent' => 'audiolight-agenda']]), 0, $max + 1);
+  return $d === false || strlen($d) > $max ? false : $d;
+}
+// Guarda se su GitHub c'è una versione più nuova e avvisa, una volta sola, chi può installarla. Lavora dopo la risposta
+function checknew($every = 600) {
+  if ((int)setting('chk') > time() - $every) return;
+  q("DELETE FROM ag_set WHERE k='chk'"); q("INSERT INTO ag_set VALUES ('chk',?)", [(string)time()]);
+  register_shutdown_function(function () {
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    try {
+      $n = json_decode((string)gh(REPO, 'sorgenti/versione.json', 20000), true); $v = is_array($n) && is_string($n['versione'] ?? null) ? $n['versione'] : '';
+      $mine = json_decode((string)@file_get_contents(__DIR__ . '/versione.json'), true)['versione'] ?? '0';
+      if (!preg_match('/^[0-9.-]{6,20}$/D', $v) || version_compare($v, $mine, '<=') || setting('avviso') === $v) return;
+      q("DELETE FROM ag_set WHERE k='avviso'"); q("INSERT INTO ag_set VALUES ('avviso',?)", [$v]);
+      q("DELETE FROM ag_news WHERE link='aggiorna'");
+      $to = switcher() ? [switcher()] : q("SELECT id FROM ag_users WHERE active=1 AND role='master'")->fetchAll(PDO::FETCH_COLUMN);
+      notify($to, 'Nuovo aggiornamento', (is_string($n['note'] ?? null) && $n['note'] !== '' ? $n['note'] : 'È pronta una nuova versione dell\'agenda.') . " Versione $v.", 'aggiorna');
+    } catch (Throwable $e) { error_log('agenda: ' . $e->getMessage()); }
+  });
+}
 // Cosa vede la persona $u dell'impegno $e: 'full', 'busy' oppure null (niente)
 function sees($e, $u) {
   $who = json_decode($e['who'], true);

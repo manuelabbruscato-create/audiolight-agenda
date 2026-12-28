@@ -4,8 +4,6 @@ require __DIR__ . '/lib.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 const OKFILES = '/^(index\.html|privacy\.html|api\.php|lib\.php|cal\.php|update\.php|versione\.json|app\.webmanifest|manrope\.woff2|icona-[a-z0-9]{1,12}\.png)$/D';
-// Unico posto da cui il sito scarica gli aggiornamenti
-const REPO = 'manuelabbruscato-create/audiolight-agenda';
 function out($x) { echo json_encode($x, JSON_UNESCAPED_UNICODE); exit; }
 function bad($m) { out(['error' => $m]); }
 set_exception_handler(function ($e) { error_log('agenda: ' . $e->getMessage()); http_response_code(500); bad('Aggiornamento non riuscito. I file di prima sono ancora al loro posto o si ripristinano con "Torna alla versione precedente".'); });
@@ -18,19 +16,6 @@ function restore() {
   foreach (q('SELECT name,data FROM ag_back')->fetchAll() as $r) if (preg_match(OKFILES, $r['name'])) {
     if ($r['data'] === '') @unlink(__DIR__ . '/' . $r['name']); else put($r['name'], base64_decode($r['data']));
   }
-}
-// Scarica un file da GitHub. false se non riesce
-function gh($repo, $file, $max) {
-  $url = (cfg()['prova_github'] ?? 'https://raw.githubusercontent.com') . "/$repo/main/$file?t=" . time();
-  if (function_exists('curl_init')) {
-    $d = ''; $c = curl_init($url);
-    curl_setopt_array($c, [CURLOPT_TIMEOUT => 25, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => 'audiolight-agenda',
-      CURLOPT_WRITEFUNCTION => function ($c, $x) use (&$d, $max) { $d .= $x; return strlen($d) > $max ? 0 : strlen($x); }]);
-    $ok = curl_exec($c); return $ok && curl_getinfo($c, CURLINFO_RESPONSE_CODE) === 200 ? $d : false;
-  }
-  if (!ini_get('allow_url_fopen')) return false;
-  $d = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 25, 'follow_location' => 0, 'user_agent' => 'audiolight-agenda']]), 0, $max + 1);
-  return $d === false || strlen($d) > $max ? false : $d;
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_AGENDA'] ?? '') !== '1') { http_response_code(400); bad('Richiesta non valida.'); }
 $u = me(); if (!$u || !canupdate($u)) { http_response_code(403); bad('Non consentito.'); }
@@ -83,4 +68,5 @@ foreach ($new as $n => $d) q('INSERT INTO ag_back VALUES (?,?)', [$n, is_file(__
 db()->commit();
 try { foreach ($new as $n => $d) put($n, $d); } catch (Throwable $e) { restore(); throw $e; }
 $undo = bin2hex(random_bytes(16)); q("DELETE FROM ag_set WHERE k='undo'"); q("INSERT INTO ag_set VALUES ('undo',?)", [(time() + 600) . ':' . hash('sha256', $undo)]);
+q("DELETE FROM ag_news WHERE link='aggiorna'");
 out(['ok' => 'Agenda aggiornata.', 'undo' => $undo, 'versione' => (string)($v['versione'] ?? '')]);

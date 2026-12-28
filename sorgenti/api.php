@@ -56,12 +56,13 @@ function state($u) {
   if (!$m) foreach ($r['people'] as &$p) unset($p['role']); // i dipendenti non ricevono i ruoli
   unset($p);
   $r['news'] = array_map(fn($n) => ['id' => (int)$n['id'], 'ts' => (int)$n['ts'], 'seen' => (int)$n['seen']] + $n, q('SELECT id,ts,title,body,link,seen FROM ag_news WHERE uid=? ORDER BY id DESC LIMIT 50', [$u['id']])->fetchAll());
-  if ($m) $r['upd'] = canupdate($u);
+  $r['upd'] = canupdate($u);
   if ($m) $r['ver'] = json_decode((string)@file_get_contents(__DIR__ . '/versione.json'), true)['versione'] ?? '';
   if ($m) $r['users'] = array_map($int, q('SELECT id,name,email,role,active FROM ag_users ORDER BY active,role DESC,name')->fetchAll());
   return $r;
 }
 
+if (isset($_GET['novita'])) { checknew(60); out(['ok' => true]); } // lo chiama GitHub dopo un caricamento: fa solo controllare
 if (isset($_GET['backup'])) {
   $u = me(); if (!$u || !boss($u)) { http_response_code(403); bad('Non consentito.'); }
   header('Content-Disposition: attachment; filename="agenda-' . date('Y-m-d') . '.json"');
@@ -130,6 +131,7 @@ if (!$u) { // account non ancora approvato: può solo aspettare, attivare le not
 $m = boss($u);
 switch ($a) {
   case 'state':
+    checknew();
     // Rinnova l'accesso al massimo una volta al giorno
     $h = hash('sha256', $_COOKIE['agenda']); $exp = time() + KEEP;
     if (q('UPDATE ag_sess SET exp=? WHERE hash=? AND exp<?', [$exp, $h, $exp - 86400])->rowCount()) cookie($_COOKIE['agenda'], $exp);

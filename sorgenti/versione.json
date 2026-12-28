@@ -1,13 +1,14 @@
 {
  "app": "audiolight-agenda",
- "versione": "2026.12.28-4",
+ "versione": "2026.12.28-5",
+ "note": "Arriva un avviso solo a te quando c'\u00e8 una nuova versione, con il pulsante per installarla.",
  "file": {
-  "index.html": "a892369a690c218bd6d3e4f2b150d87fe53cb507b2e643aa5db5c5070e1091c1",
+  "index.html": "ba66b70c8ae0e461c8475e6542218a6c15cf2049cb3a03b47994ca154bca58dc",
   "privacy.html": "d70ff81a33eeac4f0d637367835f1908e23eb9035ac1a300619412bf442caf00",
-  "api.php": "9c2947a25ae3f9c60f9bd654faeb8ce8fb43fe815b8668076bb02e071dcf4b89",
-  "lib.php": "f5102f9733f98b223c5de710a185dcd5499b68c9bb053bd439d97bc72e093b31",
-  "cal.php": "d822674e60ebaf0c4d143f8c83284cf74b249fc77eb1279b02e235d4a1a16aa0",
-  "update.php": "4eefa1fc46479f530e49f8b362899e75370175eca812b94e43878c5090131538",
+  "api.php": "bf89f42c9d6af064e575169f4d62901c0592274d7b46c9ed428f3f3693e97dc3",
+  "lib.php": "c09b0e603a864377e55b94d74faa1ff39164f4478a2780a2e6ccfad79064df12",
+  "cal.php": "1b484ba3b5925755f4804a28df55b553a8556b303b51ae95ed8015f3eaedebf2",
+  "update.php": "9ceb806ae453631266279a3b29c3cecab8fbb22e56752e4700490cbdddabe46d",
   "manrope.woff2": "8f0d4877beac82c6ff9ebc3ea7192e5e711aec7dd6dce36fb82f1461544c4a46"
  }
 }

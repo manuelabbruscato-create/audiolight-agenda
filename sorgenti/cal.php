@@ -4,6 +4,7 @@ require __DIR__ . '/lib.php';
 $t = $_GET['t'] ?? '';
 $u = is_string($t) && preg_match('/^[0-9a-f]{48}$/', $t) ? q('SELECT * FROM ag_users WHERE cal=? AND active=1', [$t])->fetch() : null;
 if (!$u) { http_response_code(404); exit; }
+checknew();
 header('Content-Type: text/calendar; charset=utf-8'); header('Cache-Control: no-store');
 $esc = fn($s) => str_replace(["\\", ";", ",", "\r\n", "\n", "\r"], ["\\\\", "\\;", "\\,", "\\n", "\\n", ''], $s);
 $L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Agenda aziendale//IT', 'X-WR-CALNAME:Agenda aziendale', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
