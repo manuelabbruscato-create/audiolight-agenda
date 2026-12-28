@@ -25,6 +25,7 @@ $local = in_array(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0], ['localhost', '1
 function cookie($v, $exp) { global $local; setcookie('agenda', $v, ['expires' => $exp, 'path' => rtrim(dirname($_SERVER['SCRIPT_NAME']), '/') . '/', 'secure' => !$local, 'httponly' => true, 'samesite' => 'Strict']); }
 // Versione dell'informativa: cambiandola, tutti la rivedono al primo accesso
 const INFO = '2026-12-26';
+function waiting($u) { return ['wait' => true, 'name' => $u['name']]; }
 function managers() { return q("SELECT id FROM ag_users WHERE active=1 AND (role='master' OR id=?)", [switcher()])->fetchAll(PDO::FETCH_COLUMN); }
 // Avvisa chi è assegnato a un lavoro nuovo, cambiato o annullato. Niente avvisi per i giorni passati o per chi ha fatto la modifica
 function jobnews($old, $new, $by) {
@@ -54,6 +55,7 @@ function state($u) {
   $r['owner'] = $m ? switcher() : 0;
   if (!$m) foreach ($r['people'] as &$p) unset($p['role']); // i dipendenti non ricevono i ruoli
   unset($p);
+  if ($m) $r['upd'] = canupdate($u);
   if ($m) $r['ver'] = json_decode((string)@file_get_contents(__DIR__ . '/versione.json'), true)['versione'] ?? '';
   if ($m) $r['users'] = array_map($int, q('SELECT id,name,email,role,active FROM ag_users ORDER BY active,role DESC,name')->fetchAll());
   return $r;
@@ -107,19 +109,23 @@ if (in_array($a, ['login', 'register', 'setup'], true)) {
     q('INSERT INTO ag_users (name,email,pass,role,active,cal) VALUES (?,?,?,?,?,?)', [$name, $mail, password_hash($pw, PASSWORD_DEFAULT), $role, $first ? 1 : 0, bin2hex(random_bytes(24))]);
     readit((int)q('SELECT id FROM ag_users WHERE email=?', [$mail])->fetchColumn());
     if (!$first) notify(managers(), 'Account da approvare', $name . ' chiede di entrare come ' . ($role === 'master' ? 'MASTER' : 'dipendente') . '. Apri Persone.');
-    if (!$first) out(['info' => 'Richiesta inviata. Potrai entrare quando un master ti approva.']);
+    // Resta collegato in attesa: appena approvato entra da solo
   }
   $u = q('SELECT * FROM ag_users WHERE email=?', [$mail])->fetch();
   $ok = password_verify($pw, $u['pass'] ?? '$2y$10$wH8yT8Yk0q8m1dH0m2l2uO0m0m0m0m0m0m0m0m0m0m0m0m0m0m0m0');
   if (!$u || !$ok) $miss('Email o password non corretti.');
-  if (!$u['active']) bad('Il tuo account aspetta ancora l\'approvazione di un master.');
   $t = bin2hex(random_bytes(32)); $exp = time() + KEEP;
   q('DELETE FROM ag_sess WHERE exp<?', [time()]);
   q('INSERT INTO ag_sess VALUES (?,?,?)', [hash('sha256', $t), $u['id'], $exp]);
   cookie($t, $exp);
+  if (!$u['active']) out(waiting($u));
   out(state($u));
 }
-$u = me(); if (!$u) out(['login' => true]);
+$u = me();
+if (!$u) { // account non ancora approvato: può solo aspettare, attivare le notifiche o uscire
+  $u = me(0); if (!$u) out(['login' => true]);
+  if (!in_array($a, ['pushkey', 'pushon', 'pushoff', 'pushtest', 'logout'], true)) out(waiting($u));
+}
 $m = boss($u);
 switch ($a) {
   case 'state':
@@ -182,7 +188,10 @@ switch ($a) {
     out(['ok' => true]);
   case 'approve': case 'remove':  case 'approve': case 'remove':
     if (!$m) bad('Solo un master può farlo.');
-    if ($a === 'approve') { q('UPDATE ag_users SET active=1 WHERE id=?', [$id]); break; }
+    if ($a === 'approve') {
+      if (q('UPDATE ag_users SET active=1 WHERE id=? AND active=0', [$id])->rowCount()) notify([$id], 'Account approvato', 'Benvenuto! Apri l\'agenda per vedere i tuoi lavori.');
+      break;
+    }
     if ($id === (int)$u['id']) bad('Non puoi eliminare il tuo account.');
     if (q("SELECT 1 FROM ag_users WHERE id=? AND role='master' AND active=1", [$id])->fetch() && !q("SELECT 1 FROM ag_users WHERE id<>? AND role='master' AND active=1", [$id])->fetch()) bad('Deve restare almeno un master.');
     db()->beginTransaction();

@@ -1,13 +1,13 @@
 {
  "app": "audiolight-agenda",
- "versione": "2026.12.28-2",
+ "versione": "2026.12.28-3",
  "file": {
-  "index.html": "e79bea38b151ef53871867cc5e1aa60085a3f292133632e978e3020e2f853c57",
+  "index.html": "789be3e760491758426ffe7c36021dce4312456d0106df46fecb4fc5b58c3063",
   "privacy.html": "1b4bf433ad8d662adea15aa64897eb5ff4b1a92a2312eee165a24940277d09ec",
-  "api.php": "951401f40e7c7762e950e1e2c5d1d6ce5ddcbfc47702257aee79443310eec49c",
-  "lib.php": "6c62f52b49bfe92496ae8fff67d9da2b30c56a6f0468177ac06c447f6e7e67f7",
+  "api.php": "bc45b1c5a804fbfc325107f829cee03e6b9dd4ebaf7d32b15527f54cdd1c79d1",
+  "lib.php": "0adae92096e95e8329b0ba54e34af9ef496578064d8c574b671a96707a7caaa9",
   "cal.php": "d822674e60ebaf0c4d143f8c83284cf74b249fc77eb1279b02e235d4a1a16aa0",
-  "update.php": "606d73fe61bb700a3e7aa9a976e6b3422cd55be892cbd1513cfb2b40bb14453b",
+  "update.php": "4eefa1fc46479f530e49f8b362899e75370175eca812b94e43878c5090131538",
   "manrope.woff2": "8f0d4877beac82c6ff9ebc3ea7192e5e711aec7dd6dce36fb82f1461544c4a46"
  }
 }

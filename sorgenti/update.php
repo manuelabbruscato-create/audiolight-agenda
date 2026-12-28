@@ -33,7 +33,7 @@ function gh($repo, $file, $max) {
   return $d === false || strlen($d) > $max ? false : $d;
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_AGENDA'] ?? '') !== '1') { http_response_code(400); bad('Richiesta non valida.'); }
-$u = me(); if (!$u || !boss($u)) { http_response_code(403); bad('Non consentito.'); }
+$u = me(); if (!$u || !canupdate($u)) { http_response_code(403); bad('Non consentito.'); }
 $ip = $_SERVER['REMOTE_ADDR'] ?? '';
 q('DELETE FROM ag_fail WHERE ts<?', [time() - 900]);
 if (empty($_POST['github']) && q('SELECT COUNT(*) FROM ag_fail WHERE ip=?', [$ip])->fetchColumn() >= 10) bad('Troppi tentativi. Riprova tra 15 minuti.');

@@ -112,9 +112,9 @@ function notify($ids, $title, $body) {
   });
 }
 // Persona collegata, dal cookie di accesso
-function me() {
+function me($active = 1) {
   $t = $_COOKIE['agenda'] ?? ''; if (!is_string($t) || $t === '') return null;
-  return q('SELECT u.* FROM ag_sess s JOIN ag_users u ON u.id=s.uid WHERE s.hash=? AND s.exp>? AND u.active=1', [hash('sha256', $t), time()])->fetch() ?: null;
+  return q('SELECT u.* FROM ag_sess s JOIN ag_users u ON u.id=s.uid WHERE s.hash=? AND s.exp>? AND u.active=?', [hash('sha256', $t), time(), $active])->fetch() ?: null;
 }
 // L'unico dipendente che può sbloccare le funzioni master, scelto da un master in Persone (0 = nessuno)
 function switcher() { return (int)setting('switcher'); }
@@ -124,6 +124,8 @@ function boss($u, $reset = false) {
   $id = (int)$u['id'];
   return $u['role'] === 'master' || ($b[$id] ??= switcher() === $id && setting('boost') === '1');
 }
+// Aggiornamenti: solo l'amministratore scelto in Persone. Finché non c'è, li può fare un master
+function canupdate($u) { $s = switcher(); return boss($u) && ($s === 0 || $s === (int)$u['id']); }
 // Cosa vede la persona $u dell'impegno $e: 'full', 'busy' oppure null (niente)
 function sees($e, $u) {
   $who = json_decode($e['who'], true);
