@@ -45,21 +45,71 @@ function db() {
     "ag_set (k VARCHAR(20) PRIMARY KEY, v VARCHAR(255) NOT NULL)",
     "ag_back (name VARCHAR(40) PRIMARY KEY, data " . ($lite ? 'TEXT' : 'MEDIUMTEXT') . " NOT NULL)",
     "ag_read (uid INT NOT NULL, ver VARCHAR(10) NOT NULL, ts INT NOT NULL)",
+    "ag_push (id VARCHAR(64) PRIMARY KEY, uid INT NOT NULL, endpoint TEXT NOT NULL, p256dh VARCHAR(100) NOT NULL, auth VARCHAR(40) NOT NULL)",
     "ag_fail (ip VARCHAR(45) NOT NULL, ts INT NOT NULL)",
   ] as $t) $d->exec("CREATE TABLE IF NOT EXISTS $t$end");
   return $d;
 }
 function q($sql, $p = []) { $s = db()->prepare($sql); $s->execute($p); return $s; }
-// Email di servizio. Un invio non riuscito non blocca mai l'agenda
-function post($to, $subj, $text) {
-  if (!function_exists('mail') || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
-  $from = 'info@audiolight.it';
-  $text .= "\n\nApri l'agenda: https://audiolight.it/gestione/\n\nMessaggio automatico dell'agenda Audiolight.";
-  $h = "From: Agenda Audiolight <$from>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\nAuto-Submitted: auto-generated";
-  try { $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subj) . '?=', chunk_split(base64_encode($text)), $h, "-f$from"); }
-  catch (Throwable $e) { $ok = false; }
-  if (!$ok) error_log('agenda: email non inviata');
-  return $ok;
+// ---- Notifiche push (standard Web Push: VAPID e cifratura aes128gcm) ----
+function b64($x) { return rtrim(strtr(base64_encode($x), '+/', '-_'), '='); }
+function unb64($x) { return (string)base64_decode(strtr($x, '-_', '+/')); }
+function ecpriv($d, $pub) { return "-----BEGIN EC PRIVATE KEY-----\n" . chunk_split(base64_encode(hex2bin('30770201010420') . $d . hex2bin('a00a06082a8648ce3d030107a144034200') . $pub), 64, "\n") . '-----END EC PRIVATE KEY-----'; }
+function ecpub($pub) { return "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode(hex2bin('3059301306072a8648ce3d020106082a8648ce3d030107034200') . $pub), 64, "\n") . '-----END PUBLIC KEY-----'; }
+function eckey() {
+  $k = openssl_pkey_get_details(openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]))['ec'];
+  $p = fn($x) => str_pad($x, 32, "\0", STR_PAD_LEFT);
+  return [$p($k['d']), "\x04" . $p($k['x']) . $p($k['y'])];
+}
+// Chiavi del sito, create una volta sola
+function vapid() {
+  $v = setting('vapid');
+  if (!$v) { [$d, $p] = eckey(); $v = b64($d) . ':' . b64($p); q("INSERT INTO ag_set VALUES ('vapid',?)", [$v]); }
+  return explode(':', $v);
+}
+function pushok($u) {
+  if (!empty(cfg()['prova_push']) && strpos($u, 'http://localhost:8096/') === 0) return true;
+  $x = parse_url($u); $h = strtolower($x['host'] ?? '');
+  return ($x['scheme'] ?? '') === 'https' && !isset($x['port']) && !isset($x['user']) && preg_match('/^(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.apple\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com)$/D', $h) === 1;
+}
+function sealed($text, $p256dh, $auth) {
+  [$d, $pub] = eckey(); $ua = unb64($p256dh); $salt = random_bytes(16);
+  $sec = openssl_pkey_derive(openssl_pkey_get_public(ecpub($ua)), openssl_pkey_get_private(ecpriv($d, $pub)), 32);
+  $ikm = hash_hkdf('sha256', $sec, 32, "WebPush: info\0" . $ua . $pub, unb64($auth));
+  $c = openssl_encrypt($text . "\x02", 'aes-128-gcm', hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\0", $salt), OPENSSL_RAW_DATA, hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\0", $salt), $tag);
+  return $salt . pack('N', 4096) . chr(65) . $pub . $c . $tag;
+}
+function pushreq($sub, $text) {
+  [$d, $pub] = vapid(); $x = parse_url($sub['endpoint']);
+  $aud = $x['scheme'] . '://' . $x['host'] . (isset($x['port']) ? ':' . $x['port'] : '');
+  $j = b64('{"typ":"JWT","alg":"ES256"}') . '.' . b64(json_encode(['aud' => $aud, 'exp' => time() + 43200, 'sub' => 'https://audiolight.it/gestione/'], JSON_UNESCAPED_SLASHES));
+  openssl_sign($j, $der, ecpriv(unb64($d), unb64($pub)), OPENSSL_ALGO_SHA256);
+  $rl = ord($der[3]); $R = substr($der, 4, $rl); $S = substr($der, 6 + $rl, ord($der[5 + $rl]));
+  $f = fn($n) => str_pad(ltrim($n, "\0"), 32, "\0", STR_PAD_LEFT);
+  $c = curl_init($sub['endpoint']);
+  curl_setopt_array($c, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => sealed($text, $sub['p256dh'], $sub['auth']), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_FOLLOWLOCATION => false,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/octet-stream', 'Content-Encoding: aes128gcm', 'TTL: 86400', 'Urgency: high', 'Expect:', "Authorization: vapid t=$j." . b64($f($R) . $f($S)) . ", k=$pub"]]);
+  return $c;
+}
+// Invia a tutti i dispositivi di queste persone. Restituisce [riusciti, provati]
+function pushnow($ids, $title, $body) {
+  $ids = array_values(array_unique(array_map('intval', $ids))); if (!$ids || !function_exists('curl_multi_init') || !function_exists('openssl_pkey_derive')) return [0, 0];
+  $text = json_encode(['t' => mb_strimwidth($title, 0, 80, '…'), 'b' => mb_strimwidth($body, 0, 240, '…')], JSON_UNESCAPED_UNICODE);
+  $m = curl_multi_init(); $all = []; $ok = 0;
+  foreach (q('SELECT * FROM ag_push WHERE uid IN (' . implode(',', $ids) . ')')->fetchAll() as $s) if (pushok($s['endpoint'])) { $c = pushreq($s, $text); curl_multi_add_handle($m, $c); $all[] = [$c, $s['id']]; }
+  do { $st = curl_multi_exec($m, $run); if ($run) curl_multi_select($m, 1); } while ($run && $st === CURLM_OK);
+  foreach ($all as [$c, $id]) {
+    $h = curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+    if ($h >= 200 && $h < 300) $ok++; elseif ($h === 404 || $h === 410) q('DELETE FROM ag_push WHERE id=?', [$id]); else error_log("agenda: notifica non inviata ($h)");
+  }
+  return [$ok, count($all)];
+}
+// Come sopra, ma dopo aver risposto alla persona, così l'agenda non rallenta
+function notify($ids, $title, $body) {
+  register_shutdown_function(function () use ($ids, $title, $body) {
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    try { pushnow($ids, $title, $body); } catch (Throwable $e) { error_log('agenda: ' . $e->getMessage()); }
+  });
 }
 // Persona collegata, dal cookie di accesso
 function me() {

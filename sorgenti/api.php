@@ -1,5 +1,19 @@
 <?php
 require __DIR__ . '/lib.php';
+if (isset($_GET['sw'])) { // riceve le notifiche sul telefono anche ad agenda chiusa
+  header('Content-Type: application/javascript; charset=utf-8'); header('Cache-Control: no-cache'); ?>
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(d.t || 'Agenda Audiolight', { body: d.b || 'Ci sono novità in agenda', icon: 'icona-192.png', badge: 'icona-192.png' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { const w = l.find(c => c.url.startsWith(self.registration.scope)); return w ? w.focus() : self.clients.openWindow('./'); }));
+});
+<?php exit;
+}
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -11,6 +25,18 @@ $local = in_array(explode(':', $_SERVER['HTTP_HOST'] ?? '')[0], ['localhost', '1
 function cookie($v, $exp) { global $local; setcookie('agenda', $v, ['expires' => $exp, 'path' => rtrim(dirname($_SERVER['SCRIPT_NAME']), '/') . '/', 'secure' => !$local, 'httponly' => true, 'samesite' => 'Strict']); }
 // Versione dell'informativa: cambiandola, tutti la rivedono al primo accesso
 const INFO = '2026-12-26';
+function managers() { return q("SELECT id FROM ag_users WHERE active=1 AND (role='master' OR id=?)", [switcher()])->fetchAll(PDO::FETCH_COLUMN); }
+// Avvisa chi è assegnato a un lavoro nuovo, cambiato o annullato. Niente avvisi per i giorni passati o per chi ha fatto la modifica
+function jobnews($old, $new, $by) {
+  $all = array_map('intval', q('SELECT id FROM ag_users WHERE active=1')->fetchAll(PDO::FETCH_COLUMN));
+  $who = function ($e) use ($all) { if (!$e || !$e['company'] || $e['day'] < date('Y-m-d')) return []; $w = json_decode($e['who'], true); return in_array(0, $w, true) ? $all : array_intersect($w, $all); };
+  $txt = function ($e) { $t = strtotime($e['day']); return $e['title'] . ', ' . ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'][date('w', $t)] . date(' j/n', $t) . " {$e['tfrom']}-{$e['tto']}" . ($e['place'] !== '' ? ", {$e['place']}" : ''); };
+  $a = array_diff($who($old), [(int)$by]); $b = array_diff($who($new), [(int)$by]);
+  if ($x = array_diff($b, $a)) notify($x, 'Nuovo lavoro assegnato', $txt($new));
+  if ($x = array_diff($a, $b)) notify($x, $new ? 'Non sei più assegnato' : 'Lavoro annullato', $txt($old));
+  $k = ['title', 'day', 'tfrom', 'tto', 'place', 'note'];
+  if ($old && $new && ($x = array_intersect($a, $b)) && array_intersect_key($old, array_flip($k)) != array_intersect_key($new, array_flip($k))) notify($x, 'Lavoro modificato', $txt($new));
+}
 function readit($id) { if (!q('SELECT 1 FROM ag_read WHERE uid=? AND ver=?', [$id, INFO])->fetch()) q('INSERT INTO ag_read VALUES (?,?,?)', [$id, INFO, time()]); }
 function state($u) {
   $m = boss($u); $ev = [];
@@ -80,8 +106,7 @@ if (in_array($a, ['login', 'register', 'setup'], true)) {
     $first = $a === 'setup';
     q('INSERT INTO ag_users (name,email,pass,role,active,cal) VALUES (?,?,?,?,?,?)', [$name, $mail, password_hash($pw, PASSWORD_DEFAULT), $role, $first ? 1 : 0, bin2hex(random_bytes(24))]);
     readit((int)q('SELECT id FROM ag_users WHERE email=?', [$mail])->fetchColumn());
-    if (!$first) foreach (q("SELECT email FROM ag_users WHERE active=1 AND (role='master' OR id=?)", [switcher()])->fetchAll(PDO::FETCH_COLUMN) as $to)
-      post($to, 'Agenda: nuovo account da approvare', "$name ha chiesto di entrare nell'agenda come " . ($role === 'master' ? 'MASTER' : 'dipendente') . ".\n\nSe conosci questa persona, approvala da Persone. Altrimenti rifiutala.");
+    if (!$first) notify(managers(), 'Account da approvare', $name . ' chiede di entrare come ' . ($role === 'master' ? 'MASTER' : 'dipendente') . '. Apri Persone.');
     if (!$first) out(['info' => 'Richiesta inviata. Potrai entrare quando un master ti approva.']);
   }
   $u = q('SELECT * FROM ag_users WHERE email=?', [$mail])->fetch();
@@ -113,7 +138,7 @@ switch ($a) {
   case 'save': case 'del':
     $old = $id ? q('SELECT * FROM ag_events WHERE id=?', [$id])->fetch() : null;
     if (($id || $a === 'del') && (!$old || ($old['company'] ? !$m : (int)$old['owner'] !== (int)$u['id']))) bad('Non puoi modificare questo impegno.');
-    if ($a === 'del') { q('DELETE FROM ag_events WHERE id=?', [$id]); break; }
+    if ($a === 'del') { q('DELETE FROM ag_events WHERE id=?', [$id]); jobnews($old, null, $u['id']); break; }
     $co = $old ? (bool)$old['company'] : $m; // un impegno personale resta personale anche dopo il cambio di ruolo
     $kind = $co ? 'ev' : $s('kind'); $vis = $kind === 'ev' ? $s('vis') : 'all'; $day = $s('date');
     if (!in_array($kind, ['ev', 'avail', 'off'], true) || !in_array($vis, $co ? ['all', 'busy', 'hidden'] : ['all', 'gest', 'busy'], true)) bad('Scelta non valida.');
@@ -130,6 +155,7 @@ switch ($a) {
     $v = [$kind, $title, $day, $s('from'), $s('to'), $kind === 'ev' ? $s('place', 80) : '', $s('note', 400), $vis, json_encode($who)];
     if ($old) q('UPDATE ag_events SET kind=?,title=?,day=?,tfrom=?,tto=?,place=?,note=?,vis=?,who=? WHERE id=?', [...$v, $id]);
     else q('INSERT INTO ag_events (kind,title,day,tfrom,tto,place,note,vis,who,company,owner) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [...$v, $co ? 1 : 0, $u['id']]);
+    jobnews($old, array_combine(['kind', 'title', 'day', 'tfrom', 'tto', 'place', 'note', 'vis', 'who'], $v) + ['company' => $co ? 1 : 0], $u['id']);
     break;
   case 'codes':
     if (!$m) bad('Solo un master può farlo.');
@@ -140,26 +166,29 @@ switch ($a) {
     q("DELETE FROM ag_set WHERE k IN ('switcher','boost')");
     if ($id) q('INSERT INTO ag_set VALUES (?,?)', ['switcher', $id]);
     break;
-  case 'mailtest':
+  case 'pushon':
+    $k = $s('p256dh', 100); $h = $s('auth', 40); $e = $s('endpoint', 1000);
+    if (!pushok($e) || strlen(unb64($k)) !== 65 || unb64($k)[0] !== "\x04" || strlen(unb64($h)) !== 16) bad('Questo browser non supporta le notifiche.');
+    q('DELETE FROM ag_push WHERE id=?', [hash('sha256', $e)]);
+    if (q('SELECT COUNT(*) FROM ag_push WHERE uid=?', [$u['id']])->fetchColumn() >= 10) bad('Hai già attivato le notifiche su troppi dispositivi.');
+    q('INSERT INTO ag_push VALUES (?,?,?,?,?)', [hash('sha256', $e), $u['id'], $e, $k, $h]); out(['ok' => true]);
+  case 'pushoff': q('DELETE FROM ag_push WHERE id=? AND uid=?', [hash('sha256', $s('endpoint', 1000)), $u['id']]); out(['ok' => true]);
+  case 'pushkey': out(['key' => vapid()[1]]);
+  case 'pushtest':
+    if ((int)setting('pt' . $u['id']) > time() - 10) bad('Aspetta qualche secondo.');
+    q('DELETE FROM ag_set WHERE k=?', ['pt' . $u['id']]); q('INSERT INTO ag_set VALUES (?,?)', ['pt' . $u['id'], (string)time()]);
+    [$ok, $n] = pushnow([$u['id']], 'Agenda Audiolight', 'Le notifiche funzionano.');
+    if (!$ok) bad($n ? 'Il server non riesce a inviare la notifica.' : 'Attiva prima le notifiche su questo telefono.');
+    out(['ok' => true]);
+  case 'approve': case 'remove':  case 'approve': case 'remove':
     if (!$m) bad('Solo un master può farlo.');
-    if ((int)explode(':', (string)setting('mailtest'))[0] > time() - 60) bad('Aspetta un minuto prima di riprovare.');
-    q("DELETE FROM ag_set WHERE k='mailtest'"); q("INSERT INTO ag_set VALUES ('mailtest',?)", [(string)time()]);
-    if (!post($u['email'], 'Agenda: email di prova', 'Se leggi questo messaggio, gli avvisi dell\'agenda funzionano.')) bad('Il server non permette di inviare email.');
-    out(['sent' => $u['email']]);
-  case 'approve': case 'remove':
-    if (!$m) bad('Solo un master può farlo.');
-    if ($a === 'approve') {
-      if (q('UPDATE ag_users SET active=1 WHERE id=? AND active=0', [$id])->rowCount()) {
-        $n = q('SELECT name,email FROM ag_users WHERE id=?', [$id])->fetch();
-        post($n['email'], 'Agenda: il tuo account è attivo', "Ciao {$n['name']},\n\nil tuo account è stato approvato. Ora puoi entrare con la tua email e la tua password.");
-      }
-      break;
-    }
+    if ($a === 'approve') { q('UPDATE ag_users SET active=1 WHERE id=?', [$id]); break; }
     if ($id === (int)$u['id']) bad('Non puoi eliminare il tuo account.');
     if (q("SELECT 1 FROM ag_users WHERE id=? AND role='master' AND active=1", [$id])->fetch() && !q("SELECT 1 FROM ag_users WHERE id<>? AND role='master' AND active=1", [$id])->fetch()) bad('Deve restare almeno un master.');
     db()->beginTransaction();
     q('DELETE FROM ag_sess WHERE uid=?', [$id]);
     q('DELETE FROM ag_read WHERE uid=?', [$id]);
+    q('DELETE FROM ag_push WHERE uid=?', [$id]);
     q('DELETE FROM ag_events WHERE company=0 AND owner=?', [$id]);
     foreach (q('SELECT id,who FROM ag_events WHERE company=1')->fetchAll() as $e) {
       $w = json_decode($e['who'], true);
