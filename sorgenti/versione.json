@@ -1,9 +1,9 @@
 {
  "app": "audiolight-agenda",
- "versione": "2026.12.28-7",
- "note": "Schermata principale pi\u00f9 pulita: tutto il resto \u00e8 nella rondella delle impostazioni.",
+ "versione": "2026.12.28-8",
+ "note": "Nuova grafica effetto vetro e neon, con onde leggermente animate.",
  "file": {
-  "index.html": "cbed431b5c0831a0f61743a862adf8929e773a126e975a1620725fd3a6a3dfbd",
+  "index.html": "f95c28e2930a365cd747637a262ba06c79d4c106f4cde2d1b4ed8219863454e9",
   "privacy.html": "d70ff81a33eeac4f0d637367835f1908e23eb9035ac1a300619412bf442caf00",
   "api.php": "bf89f42c9d6af064e575169f4d62901c0592274d7b46c9ed428f3f3693e97dc3",
   "lib.php": "c09b0e603a864377e55b94d74faa1ff39164f4478a2780a2e6ccfad79064df12",
